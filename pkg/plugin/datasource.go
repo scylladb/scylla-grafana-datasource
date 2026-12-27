@@ -180,7 +180,10 @@ type queryModel struct {
 	QueryTxt string `json:"queryTxt"`
 }
 
-const formatTimeSeries = "time_series"
+const (
+	formatTimeSeries  = "time_series"
+	formatAnnotations = "annotations"
+)
 
 // maxTimeSeriesCells limits the size of a result with labels, in timestamps times fields (the
 // time and each series). It grows quadratically when a text column has a different value in
@@ -241,6 +244,25 @@ func toTimeSeries(frame *data.Frame) (*data.Frame, error) {
 		return sorted, nil
 	}
 	return data.LongToWideWithLimit(sorted, nil, maxTimeSeriesCells)
+}
+
+// toAnnotations turns empty times and texts, which is how a null is read, back into nulls.
+// Grafana draws an event with any end time as a region, and an empty text as an empty tag.
+func toAnnotations(frame *data.Frame) {
+	for i, field := range frame.Fields {
+		typ := field.Type()
+		if typ != data.FieldTypeTime && typ != data.FieldTypeString {
+			continue
+		}
+		nullable := data.NewFieldFromFieldType(typ.NullableType(), field.Len())
+		nullable.Name = field.Name
+		for row := range field.Len() {
+			if value := field.At(row); value != "" && value != (time.Time{}) {
+				nullable.SetConcrete(row, value)
+			}
+		}
+		frame.Fields[i] = nullable
+	}
 }
 
 func getTypeArray(typ string) interface{} {
@@ -428,6 +450,10 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 				vals := make([]interface{}, numCols)
 				for i, c := range cols {
 					vals[i] = toValue(row[c.Name], c.TypeInfo.Type().String())
+					// Grafana splits the tags of an annotation on commas.
+					if texts, ok := row[c.Name].([]string); ok && hosts.Format == formatAnnotations {
+						vals[i] = strings.Join(texts, ",")
+					}
 				}
 				log.DefaultLogger.Debug("adding vals", "vals", vals)
 				if addHost {
@@ -456,6 +482,9 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 			return response
 		}
 		frame = series
+	}
+	if hosts.Format == formatAnnotations {
+		toAnnotations(frame)
 	}
 	// add the frames to the response
 	response.Frames = append(response.Frames, frame)

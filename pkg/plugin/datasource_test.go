@@ -429,6 +429,24 @@ func TestToTimeSeries(t *testing.T) {
 	}
 }
 
+func TestToAnnotations(t *testing.T) {
+	at := time.UnixMilli(1000)
+	frame := data.NewFrame("",
+		data.NewField("timeEnd", nil, []time.Time{at, {}}),
+		data.NewField("tags", nil, []string{"a,b", ""}),
+		data.NewField("n", nil, []int64{1, 0}),
+	)
+	toAnnotations(frame)
+	for i, want := range [][]any{{at, nil}, {"a,b", nil}, {int64(1), int64(0)}} {
+		for row, value := range want {
+			got, ok := frame.Fields[i].ConcreteAt(row)
+			if ok != (value != nil) || (ok && got != value) {
+				t.Errorf("%s row %d = %v (set: %v), want %v", frame.Fields[i].Name, row, got, ok, value)
+			}
+		}
+	}
+}
+
 func TestToTimeSeriesLimitsTheResult(t *testing.T) {
 	// A different label and time in each row: the result has rows x rows cells.
 	const rows = 4000

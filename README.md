@@ -72,6 +72,27 @@ on its own. Select only one numeric column: Grafana tells alerts apart by their 
 and `mem` fail with `duplicate results`. Use a separate query for each. Other forms, such as `${__from:date}`, and dashboard variables do not work in an alert rule.
 
 
+### Annotations
+
+Rows can be shown as events on the graphs of a dashboard. For example, with this table:
+
+```sql
+CREATE TABLE demo.events (service text, ts timestamp, ts_end timestamp, message text, labels set<text>, PRIMARY KEY (service, ts));
+```
+
+Add an annotation query in the dashboard settings, select the Scylla data source and enter the query:
+
+```sql
+SELECT ts AS time, ts_end AS "timeEnd", message AS text, labels AS tags FROM demo.events
+WHERE service = 'api' AND ts >= ${__from} AND ts <= ${__to}
+```
+
+* `time` and `text` are required. Without columns of these names, Grafana uses the first time column and the first text column.
+* `timeEnd` is optional. A row that has it is shown as a region; a row where it is null is a single point in time.
+* `tags` is optional: a `list<text>` or `set<text>` column, or a text column with commas between the tags.
+
+Instead of `AS`, you can choose the column for each of these in the annotation editor.
+
 ## For Scylla-Monitoring Users
 * Use a Scylla-Monitoring version that runs Grafana 13.2 or higher
 * Either edit and add the the `ALLOW_PLUGINS` to `start-grafana.sh` or use the command line flag to `start-all.sh`
