@@ -69,6 +69,11 @@ test('reads null numbers as 0', async ({ request }) => {
   expect(nulls).toEqual({ error: undefined, columns: { big: [0], dec: [0], vint: [0] } });
 });
 
+test('an invalid query reports an error', async ({ request }) => {
+  const { error } = await query(request, 'cluster-only', 'SELECT nope FROM e2e.types');
+  expect(error).toContain('nope');
+});
+
 test.describe('host selection', () => {
   test('a query host decides which node answers', async ({ request }) => {
     expect(await hostIdOf(request, 'scylla1')).not.toBe(await hostIdOf(request, 'scylla2'));
@@ -80,6 +85,14 @@ test.describe('host selection', () => {
     const expected = [await hostIdOf(request, 'scylla1'), await hostIdOf(request, 'scylla2')];
     expect([...columns.host_id].sort()).toEqual(expected.sort());
     expect(new Set(columns._host).size).toBe(2);
+  });
+
+  test('cluster_only always accepts a node of the cluster', async ({ request }) => {
+    const errors = [];
+    for (let i = 0; i < 40; i++) {
+      errors.push((await query(request, 'cluster-only', HOST_ID, { queryHost: 'scylla1' })).error);
+    }
+    expect(errors.filter(Boolean)).toEqual([]);
   });
 
   test('cluster_only rejects a host outside the cluster', async ({ request }) => {
@@ -111,6 +124,15 @@ test.describe('in the browser', () => {
     await page.getByPlaceholder('Host or comma-separated host list').fill('scylla1');
     await expect(configPage.saveAndTest()).toBeOK();
     await expect(configPage).toHaveAlert('success', { hasText: 'Data source is working' });
+  });
+
+  test('config editor keeps the user when a password is typed', async ({ createDataSourceConfigPage, page }) => {
+    const configPage = await createDataSourceConfigPage({ type: PLUGIN });
+    await page.getByPlaceholder('Host or comma-separated host list').fill('scylla1');
+    await page.getByPlaceholder('A Database user').fill('e2e');
+    await page.getByPlaceholder('secure json field (backend only)').fill('e2e-password');
+    await expect(page.getByPlaceholder('A Database user')).toHaveValue('e2e');
+    await expect(configPage.saveAndTest()).toBeOK();
   });
 
   test('query editor runs a query and reads from all hosts', async ({ panelEditPage }) => {
@@ -156,32 +178,5 @@ test.describe('in the browser', () => {
     expect(response.ok()).toBeTruthy();
     await gotoDashboardPage({ uid: 'e2e-variables' });
     await expect(page.getByText('hello scylla')).toBeVisible();
-  });
-});
-
-// Each test states the right behavior and is expected to fail until the plugin is fixed.
-// Playwright reports it when one starts to pass: then remove its test.fail().
-test.describe('known bugs', () => {
-  test('cluster_only always accepts a node of the cluster', async ({ request }) => {
-    const errors = [];
-    for (let i = 0; i < 40; i++) {
-      errors.push((await query(request, 'cluster-only', HOST_ID, { queryHost: 'scylla1' })).error);
-    }
-    expect(errors.filter(Boolean)).toEqual([]);
-  });
-
-  test('an invalid query reports an error', async ({ request }) => {
-    const { error } = await query(request, 'cluster-only', 'SELECT nope FROM e2e.types');
-    expect(error).toContain('nope');
-  });
-
-  test('config editor keeps the user when a password is typed', async ({ createDataSourceConfigPage, page }) => {
-    test.fail(); // onPasswordChange replaces secureJsonData instead of extending it
-    const configPage = await createDataSourceConfigPage({ type: PLUGIN });
-    await page.getByPlaceholder('Host or comma-separated host list').fill('scylla1');
-    await page.getByPlaceholder('A Database user').fill('e2e');
-    await page.getByPlaceholder('secure json field (backend only)').fill('e2e-password');
-    await expect(page.getByPlaceholder('A Database user')).toHaveValue('e2e');
-    await expect(configPage.saveAndTest()).toBeOK();
   });
 });
