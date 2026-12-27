@@ -1,6 +1,6 @@
 module github.com/scylladb/scylladb
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/gocql/gocql v1.17.1
