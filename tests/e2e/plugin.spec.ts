@@ -131,6 +131,120 @@ test.describe('host selection', () => {
   });
 });
 
+// Alert rules run on the server: no browser replaces variables or transforms the result.
+test.describe('server-side expressions', () => {
+  const LOAD = 'SELECT ts, host, cpu FROM e2e.load';
+
+  // Reduces each series of the query to its sum, as an alert rule does. Returns the sums by label.
+  async function sums(request: APIRequestContext, queryText: string, options = {}) {
+    const response = await request.post('/api/ds/query', {
+      data: {
+        from: String(Date.parse('2026-01-02T10:00:30Z')),
+        to: String(Date.parse('2026-01-02T10:01:30Z')),
+        queries: [
+          { refId: 'A', datasource: { uid: 'cluster-only' }, queryText, ...options },
+          { refId: 'B', datasource: { uid: '__expr__' }, type: 'reduce', expression: 'A', reducer: 'sum' },
+        ],
+      },
+    });
+    const { results, message } = await response.json();
+    const series: Record<string, unknown> = {};
+    for (const frame of results?.B?.frames ?? []) {
+      frame.schema.fields.forEach((f: { labels?: Record<string, string> }, i: number) => {
+        series[Object.values(f.labels ?? {}).join()] = frame.data.values[i][0];
+      });
+    }
+    return { error: results?.A?.error ?? results?.B?.error ?? message, series };
+  }
+
+  test('a label column gives one series per value', async ({ request }) => {
+    const result = await sums(request, `${LOAD} WHERE host IN ('web1', 'web2')`, { format: 'time_series' });
+    expect(result).toEqual({ error: undefined, series: { web1: 30, web2: 70 } });
+  });
+
+  test('all hosts gives one series per node', async ({ request }) => {
+    const { error, series } = await sums(request, "SELECT ts, cpu FROM e2e.load WHERE host = 'web1'", {
+      format: 'time_series',
+      allHosts: true,
+    });
+    expect(error).toBeUndefined();
+    expect(Object.values(series)).toEqual([30, 30]);
+  });
+
+  test('a time series query without rows is not an error', async ({ request }) => {
+    const { error } = await sums(request, `${LOAD} WHERE host = 'nope'`, { format: 'time_series' });
+    expect(error).toBeUndefined();
+  });
+
+  test('the time range variables limit the rows', async ({ request }) => {
+    const text = "SELECT ts, cpu FROM e2e.load WHERE host = 'web1' AND ts >= ${__from} AND ts <= $__to";
+    expect(await sums(request, text)).toEqual({ error: undefined, series: { '': 20 } });
+  });
+
+  // Evaluates a complete alert rule: the sum of each series is above 30. Returns its alerts.
+  async function evaluateRule(request: APIRequestContext, queryText: string, options = {}) {
+    const from = Math.round((Date.now() - Date.parse('2026-01-02T10:00:30Z')) / 1000);
+    const step = (refId: string, datasourceUid: string, model: object) => ({
+      refId,
+      datasourceUid,
+      relativeTimeRange: { from, to: 0 },
+      model: { refId, ...model },
+    });
+    const response = await request.post('/api/v1/rule/test/grafana', {
+      data: {
+        folderUid: 'e2e',
+        folderTitle: 'e2e',
+        ruleGroup: 'e2e',
+        rule: {
+          for: '0s',
+          grafana_alert: {
+            title: 'load',
+            condition: 'C',
+            no_data_state: 'NoData',
+            exec_err_state: 'Error',
+            data: [
+              step('A', 'cluster-only', { queryText, ...options }),
+              step('B', '__expr__', { type: 'reduce', expression: 'A', reducer: 'sum' }),
+              step('C', '__expr__', { type: 'math', expression: '$B > 30' }),
+            ],
+          },
+        },
+      },
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const alerts: Array<{ labels: Record<string, string>; annotations: Record<string, string> }> = await response.json();
+    return alerts.map(({ labels, annotations }) => ({
+      host: labels.host,
+      error: annotations.Error,
+      values: JSON.parse(annotations.__values__ ?? 'null'),
+    }));
+  }
+
+  test.describe('alert rule', () => {
+    test.beforeAll(async ({ request }) => {
+      const folder = await request.post('/api/folders', { data: { uid: 'e2e', title: 'e2e' } });
+      expect([200, 409, 412]).toContain(folder.status()); // a retry finds the folder of the first run
+    });
+
+    test('evaluates each label value on its own, in the time range', async ({ request }) => {
+      const text = `${LOAD} WHERE host IN ('web1', 'web2') AND ts >= \${__from} AND ts <= \${__to}`;
+      const alerts = await evaluateRule(request, text, { format: 'time_series' });
+      expect(alerts.sort((a, b) => a.host.localeCompare(b.host))).toEqual([
+        { host: 'web1', error: undefined, values: { B: 20, C: 0 } },
+        { host: 'web2', error: undefined, values: { B: 40, C: 1 } },
+      ]);
+    });
+
+    // A limit of Grafana, described in the README: alerts are told apart by their labels only.
+    test('rejects two numeric columns', async ({ request }) => {
+      const text = "SELECT ts, host, cpu, mem FROM e2e.load WHERE host = 'web1'";
+      const alerts = await evaluateRule(request, text, { format: 'time_series' });
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].error).toContain('duplicate results with labels');
+    });
+  });
+});
+
 test.describe('in the browser', () => {
   test('config editor saves and tests a data source', async ({ createDataSource, gotoDataSourceConfigPage, page }) => {
     const ds = await createDataSource({
@@ -163,6 +277,18 @@ test.describe('in the browser', () => {
 
     await row.getByText('All host', { exact: true }).click();
     await expect(panelEditPage.panel.fieldNames).toContainText(['txt', '_host']);
+  });
+
+  test('query editor turns a label column into series', async ({ panelEditPage }) => {
+    await panelEditPage.datasource.set('cluster-only');
+    await panelEditPage.setVisualization('Table');
+    const row = panelEditPage.getQueryEditorRow('A');
+    await row.getByRole('textbox').first().fill("SELECT ts, host, cpu FROM e2e.load WHERE host IN ('web1', 'web2')");
+    await expect(panelEditPage.refreshPanel()).toBeOK();
+    await expect(panelEditPage.panel.fieldNames).toContainText(['ts', 'host', 'cpu']);
+
+    await row.getByText('Time series', { exact: true }).click();
+    await expect(panelEditPage.panel.fieldNames).toContainText(['ts', 'web1', 'web2']);
   });
 
   test('dashboard variables work in the query text and the host', async ({ request, gotoDashboardPage, page }) => {
