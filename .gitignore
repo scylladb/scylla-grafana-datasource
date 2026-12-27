@@ -31,3 +31,6 @@ e2e-results/
 .idea
 .project
 .eslintcache
+
+# Playwright login state
+playwright/.auth/

@@ -206,6 +206,21 @@ mage -v
 mage -l
 ```
 
+### End-to-end tests
+
+```bash
+npm run e2e
+```
+
+This builds the plugin, starts a two-node ScyllaDB cluster and Grafana in Docker, and tests the plugin
+through the Grafana API and a browser. It needs Docker with the compose plugin, Go and Node.js, and removes
+the containers when it ends. Grafana uses local port 13000; set `E2E_PORT` to change it.
+
+```bash
+GRAFANA_VERSION=13.4.0 SCYLLA_VERSION=2026.1 npm run e2e   # other versions
+E2E_SKIP_BUILD=1 npm run e2e -- --grep "host selection"    # test dist/ as it is, some tests only
+```
+
 ## Learn more
 
 - [Grafana plugin SDK for Go](https://grafana.com/docs/grafana/latest/developers/plugins/backend/grafana-plugin-sdk-for-go/)

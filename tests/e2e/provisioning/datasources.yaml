@@ -1,0 +1,23 @@
+apiVersion: 1
+
+datasources:
+  - name: cluster-only
+    uid: cluster-only
+    type: scylladb-scylla-datasource
+    jsonData: { host: scylla1 }
+    secureJsonData: &auth { user: e2e, password: e2e-password }
+  - name: specified-list
+    uid: specified-list
+    type: scylladb-scylla-datasource
+    jsonData: { host: scylla1, connectionScope: specified_list }
+    secureJsonData: *auth
+  - name: any
+    uid: any
+    type: scylladb-scylla-datasource
+    jsonData: { host: '', connectionScope: any }
+    secureJsonData: *auth
+  - name: wrong-password
+    uid: wrong-password
+    type: scylladb-scylla-datasource
+    jsonData: { host: scylla1 }
+    secureJsonData: { user: e2e, password: wrong }
