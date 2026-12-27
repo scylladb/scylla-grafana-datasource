@@ -22,7 +22,13 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
     // executes the query
     onRunQuery();
   };
-  const { queryText, queryHost, allHosts} = query;
+
+  const onTimeSeriesChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange({ ...query, format: event.target.checked ? 'time_series' : 'table' });
+    // executes the query
+    onRunQuery();
+  };
+  const { queryText, queryHost, allHosts, format } = query;
 
   return (
     <div className="gf-form">
@@ -30,6 +36,12 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
         <Input onChange={onQueryTextChange} value={queryText || ''}  width={60}/>
       </InlineField>
 	  <Checkbox onChange={onallHostChange} value={allHosts} label="All host" description="Read from all hosts"/>
+      <Checkbox
+        onChange={onTimeSeriesChange}
+        value={format === 'time_series'}
+        label="Time series"
+        description="One series per text value, for graphs and alerts"
+      />
       <InlineField label="Hosts">
         <Input onChange={onHostChange} value={queryHost} width={8} />
       </InlineField>

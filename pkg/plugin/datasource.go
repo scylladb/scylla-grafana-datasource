@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,6 +180,69 @@ type queryModel struct {
 	QueryTxt string `json:"queryTxt"`
 }
 
+const formatTimeSeries = "time_series"
+
+// maxTimeSeriesCells limits the size of a result with labels, in timestamps times fields (the
+// time and each series). It grows quadratically when a text column has a different value in
+// each row, such as a UUID. Without labels the result is as large as the rows that were read.
+const maxTimeSeriesCells = 10_000_000
+
+var timeRangeVariable = regexp.MustCompile(`\$(?:\{__(from|to)\}|__(from|to)\b)`)
+
+// replaceTimeRange replaces the variables __from and __to with the time range in epoch
+// milliseconds. The browser does this for a dashboard; an alert rule never passes through it.
+func replaceTimeRange(queryText string, timeRange backend.TimeRange) string {
+	return timeRangeVariable.ReplaceAllStringFunc(queryText, func(variable string) string {
+		t := timeRange.To
+		if strings.Contains(variable, "__from") {
+			t = timeRange.From
+		}
+		return strconv.FormatInt(t.UnixMilli(), 10)
+	})
+}
+
+// toTimeSeries sorts the rows by time and turns text and boolean columns into labels, giving
+// one series per combination of their values. Server-side expressions accept only this form.
+func toTimeSeries(frame *data.Frame) (*data.Frame, error) {
+	schema := frame.TimeSeriesSchema()
+	// The schema also counts a second time column as a value.
+	numeric := slices.ContainsFunc(schema.ValueIndices, func(i int) bool {
+		return frame.Fields[i].Type().Numeric()
+	})
+	if schema.Type == data.TimeSeriesTypeNot || !numeric {
+		return nil, errors.New("the time series option needs a timestamp or date column and a numeric column")
+	}
+	if frame.Rows() == 0 {
+		return data.NewFrame(frame.Name), nil
+	}
+	// The rows of each partition are in clustering order, but partitions follow each other.
+	times := frame.Fields[schema.TimeIndex]
+	order := make([]int, frame.Rows())
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return times.At(order[i]).(time.Time).Before(times.At(order[j]).(time.Time))
+	})
+	sorted := frame.EmptyCopy()
+	// Nullable, so that a series without a row at some time gets a null there and not a 0.
+	for _, i := range schema.ValueIndices {
+		field := data.NewFieldFromFieldType(frame.Fields[i].Type().NullableType(), 0)
+		field.Name = frame.Fields[i].Name
+		sorted.Fields[i] = field
+	}
+	for i, field := range sorted.Fields {
+		field.Extend(len(order))
+		for to, from := range order {
+			field.SetConcrete(to, frame.Fields[i].At(from))
+		}
+	}
+	if schema.Type == data.TimeSeriesTypeWide {
+		return sorted, nil
+	}
+	return data.LongToWideWithLimit(sorted, nil, maxTimeSeriesCells)
+}
+
 func getTypeArray(typ string) interface{} {
 	log.DefaultLogger.Debug("getTypeArray", "type", typ)
 	switch t := typ; t {
@@ -251,7 +317,7 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 	// create data frame response
 	frame := data.NewFrame("response")
 	if val, ok := dt["queryText"]; ok {
-		querytxt := fmt.Sprintf("%v", val)
+		querytxt := replaceTimeRange(fmt.Sprintf("%v", val), query.TimeRange)
 		log.DefaultLogger.Debug("queryText found", "querytxt", querytxt, "instance", instance)
 		queryHost, hasHost := dt["queryHost"]
 		allHosts, hasAllHosts := dt["allHosts"]
@@ -381,6 +447,15 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 				break
 			}
 		}
+	}
+	// Without fields every query failed, and response.Error says why.
+	if hosts.Format == formatTimeSeries && len(frame.Fields) > 0 {
+		series, err := toTimeSeries(frame)
+		if err != nil {
+			response.Error = errors.Join(response.Error, err)
+			return response
+		}
+		frame = series
 	}
 	// add the frames to the response
 	response.Frames = append(response.Frames, frame)

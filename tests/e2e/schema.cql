@@ -16,3 +16,9 @@ INSERT INTO e2e.dates (id, d) VALUES (1, '2026-01-02');
 
 CREATE TABLE e2e.counters (id int PRIMARY KEY, c counter);
 UPDATE e2e.counters SET c = c + 5 WHERE id = 1;
+
+CREATE TABLE e2e.load (host text, ts timestamp, cpu double, mem double, PRIMARY KEY (host, ts));
+INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web1', '2026-01-02 10:00:00+0000', 10, 11);
+INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web1', '2026-01-02 10:01:00+0000', 20, 21);
+INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web2', '2026-01-02 10:00:00+0000', 30, 31);
+INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web2', '2026-01-02 10:01:00+0000', 40, 41);

@@ -2,12 +2,16 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gocql/gocql"
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	"github.com/grafana/grafana-plugin-sdk-go/data"
 )
 
 func TestParseHostList(t *testing.T) {
@@ -354,5 +358,90 @@ func TestClusterPort(t *testing.T) {
 		if _, err := clusterPort(hosts, true); err == nil {
 			t.Errorf("clusterPort(%v) succeeded, want error", hosts)
 		}
+	}
+}
+
+func TestReplaceTimeRange(t *testing.T) {
+	timeRange := backend.TimeRange{From: time.UnixMilli(1000), To: time.UnixMilli(2000)}
+	cases := map[string]string{
+		"ts >= ${__from} AND ts <= ${__to}": "ts >= 1000 AND ts <= 2000",
+		"ts >= $__from AND ts <= $__to":     "ts >= 1000 AND ts <= 2000",
+		"$__fromage ${__from:date} __to":    "$__fromage ${__from:date} __to",
+	}
+	for in, want := range cases {
+		if got := replaceTimeRange(in, timeRange); got != want {
+			t.Errorf("replaceTimeRange(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestToTimeSeries(t *testing.T) {
+	t1, t2 := time.UnixMilli(1000), time.UnixMilli(2000)
+
+	// web2 has no row at t2: the gap must be null, not 0.
+	wide, err := toTimeSeries(data.NewFrame("",
+		data.NewField("host", nil, []string{"web1", "web1", "web2"}),
+		data.NewField("ts", nil, []time.Time{t2, t1, t1}),
+		data.NewField("cpu", nil, []float64{20, 10, 30}),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wide.Fields) != 3 || wide.Rows() != 2 {
+		t.Fatalf("got %d fields and %d rows, want 3 and 2", len(wide.Fields), wide.Rows())
+	}
+	for i, want := range []struct {
+		host   string
+		values []any
+	}{{"web1", []any{10.0, 20.0}}, {"web2", []any{30.0, nil}}} {
+		field := wide.Fields[i+1]
+		if field.Labels["host"] != want.host {
+			t.Errorf("field %d has labels %v, want host %s", i+1, field.Labels, want.host)
+		}
+		for row, value := range want.values {
+			got, ok := field.ConcreteAt(row)
+			if ok != (value != nil) || (ok && got != value) {
+				t.Errorf("%s row %d = %v (set: %v), want %v", want.host, row, got, ok, value)
+			}
+		}
+	}
+
+	// Without a label column the rows are only sorted.
+	sorted, err := toTimeSeries(data.NewFrame("",
+		data.NewField("ts", nil, []time.Time{t2, t1}),
+		data.NewField("cpu", nil, []float64{20, 10}),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := sorted.Fields[1].ConcreteAt(0); got != 10.0 {
+		t.Errorf("first value = %v, want 10", got)
+	}
+
+	if _, err := toTimeSeries(data.NewFrame("", data.NewField("host", nil, []string{"web1"}))); err == nil {
+		t.Error("a frame without a time column must be an error")
+	}
+	if _, err := toTimeSeries(data.NewFrame("",
+		data.NewField("ts", nil, []time.Time{t1}),
+		data.NewField("recorded_at", nil, []time.Time{t2}),
+	)); err == nil {
+		t.Error("a frame without a numeric column must be an error")
+	}
+}
+
+func TestToTimeSeriesLimitsTheResult(t *testing.T) {
+	// A different label and time in each row: the result has rows x rows cells.
+	const rows = 4000
+	ids, times, values := make([]string, rows), make([]time.Time, rows), make([]float64, rows)
+	for i := range rows {
+		ids[i], times[i] = strconv.Itoa(i), time.UnixMilli(int64(i))
+	}
+	_, err := toTimeSeries(data.NewFrame("",
+		data.NewField("id", nil, ids),
+		data.NewField("ts", nil, times),
+		data.NewField("cpu", nil, values),
+	))
+	if !errors.Is(err, data.ErrorWideFrameTooLarge) {
+		t.Errorf("got error %v, want %v", err, data.ErrorWideFrameTooLarge)
 	}
 }

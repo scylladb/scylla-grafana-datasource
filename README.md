@@ -59,11 +59,17 @@ rows that the graph shows.
 SELECT ts, host, cpu FROM demo.load WHERE host IN ('web1', 'web2') AND ts >= ${__from} AND ts <= ${__to}
 ```
 
-Then, in the **Transformations** tab, add **Partition by values** and choose the `host` field. Without it, the
-values of all the hosts are joined into a single line.
+Then select **Time series** next to the query. Each combination of values in the text and boolean columns becomes
+a line, and the rows are sorted by time. Without it, the values of all the hosts are joined into a single line.
 
-**Alerts:** an alert query cannot use `${__from}` and `${__to}`, or return a text column next to the time
-([#77](https://github.com/scylladb/scylla-grafana-datasource/issues/77)). Use one query for each line.
+With a text or boolean column, a **Time series** result is limited to 10 million cells: the number of different
+timestamps multiplied by the number of lines plus one, for the time. A larger result is an error. Do not select a text column that is different in each row, such as a UUID,
+because each value becomes a line. If the columns are right, use a shorter time range.
+
+**Alerts:** an alert rule can use the same queries, with `${__from}` and `${__to}` as the time range of the rule.
+Select **Time series** when the query returns a text column or reads from all hosts; each line is then evaluated
+on its own. Select only one numeric column: Grafana tells alerts apart by their labels, so two columns such as `cpu`
+and `mem` fail with `duplicate results`. Use a separate query for each. Other forms, such as `${__from:date}`, and dashboard variables do not work in an alert rule.
 
 
 ## For Scylla-Monitoring Users
