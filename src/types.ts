@@ -4,10 +4,28 @@ export type ConnectionScope = 'cluster_only' | 'specified_list' | 'any';
 
 export const DEFAULT_CONNECTION_SCOPE: ConnectionScope = 'cluster_only';
 
+/** The consistency levels that a read supports. */
+export const CONSISTENCY_LEVELS = [
+  'LOCAL_ONE',
+  'ONE',
+  'TWO',
+  'THREE',
+  'LOCAL_QUORUM',
+  'QUORUM',
+  'ALL',
+  'LOCAL_SERIAL',
+  'SERIAL',
+] as const;
+
+export type Consistency = (typeof CONSISTENCY_LEVELS)[number];
+
+export const DEFAULT_CONSISTENCY: Consistency = 'LOCAL_ONE';
+
 export interface MyQuery extends DataQuery {
   queryText?: string;
   queryHost?: string;
   allHosts?: boolean;
+  consistency?: Consistency;
   /**
    * time_series: text columns become labels, with one series per value.
    * annotations: nulls stay null and text collections are comma separated. Set for each annotation query.
@@ -19,6 +37,7 @@ export const DEFAULT_QUERY: Partial<MyQuery> = {
   queryText: '',
   queryHost: '',
   allHosts: false,
+  consistency: DEFAULT_CONSISTENCY,
 };
 
 /**

@@ -176,8 +176,9 @@ func (d *Datasource) QueryData(ctx context.Context, req *backend.QueryDataReques
 }
 
 type queryModel struct {
-	Format   string `json:"format"`
-	QueryTxt string `json:"queryTxt"`
+	Format      string `json:"format"`
+	QueryTxt    string `json:"queryTxt"`
+	Consistency string `json:"consistency"`
 }
 
 const (
@@ -336,6 +337,14 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 		return backend.ErrDataResponse(backend.StatusBadRequest, fmt.Sprintf("json unmarshal: %v", err.Error()))
 	}
 
+	// Queries saved without a consistency level use the default.
+	consistency := gocql.LocalOne
+	if hosts.Consistency != "" {
+		if consistency, err = gocql.ParseConsistencyWrapper(hosts.Consistency); err != nil {
+			return backend.ErrDataResponse(backend.StatusBadRequest, err.Error())
+		}
+	}
+
 	// create data frame response
 	frame := data.NewFrame("response")
 	if val, ok := dt["queryText"]; ok {
@@ -418,7 +427,7 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 		}
 
 		for _, target := range targets {
-			q := session.Query(querytxt)
+			q := session.Query(querytxt).Consistency(consistency)
 			if target.hostID != "" {
 				q = q.SetHostID(target.hostID)
 			}
