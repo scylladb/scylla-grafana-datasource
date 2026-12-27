@@ -37,7 +37,7 @@ test.describe('health check', () => {
 });
 
 test('converts CQL types', async ({ request }) => {
-  const { error, columns } = await query(request, 'cluster-only', 'SELECT * FROM e2e.types');
+  const { error, columns } = await query(request, 'cluster-only', 'SELECT * FROM e2e.types WHERE id = 1');
   expect(error).toBeUndefined();
   expect(columns).toEqual({
     id: [1],
@@ -55,6 +55,18 @@ test('converts CQL types', async ({ request }) => {
     bin: ['Blob'],
     tags: ['["a","b"]'],
   });
+});
+
+test('reads date and counter columns', async ({ request }) => {
+  const dates = await query(request, 'cluster-only', 'SELECT d FROM e2e.dates');
+  expect(dates).toEqual({ error: undefined, columns: { d: [Date.parse('2026-01-02T00:00:00Z')] } });
+  const counters = await query(request, 'cluster-only', 'SELECT c FROM e2e.counters');
+  expect(counters).toEqual({ error: undefined, columns: { c: [5] } });
+});
+
+test('reads null numbers as 0', async ({ request }) => {
+  const nulls = await query(request, 'cluster-only', 'SELECT big, dec, vint FROM e2e.types WHERE id = 2');
+  expect(nulls).toEqual({ error: undefined, columns: { big: [0], dec: [0], vint: [0] } });
 });
 
 test.describe('host selection', () => {
@@ -105,7 +117,7 @@ test.describe('in the browser', () => {
     await panelEditPage.datasource.set('cluster-only');
     await panelEditPage.setVisualization('Table');
     const row = panelEditPage.getQueryEditorRow('A');
-    await row.getByRole('textbox').first().fill('SELECT txt FROM e2e.types');
+    await row.getByRole('textbox').first().fill('SELECT txt FROM e2e.types WHERE id = 1');
     await expect(panelEditPage.refreshPanel()).toBeOK();
     await expect(panelEditPage.panel.data).toContainText(['hello scylla']);
 
@@ -162,14 +174,6 @@ test.describe('known bugs', () => {
     const { error } = await query(request, 'cluster-only', 'SELECT nope FROM e2e.types');
     expect(error).toContain('nope');
   });
-
-  for (const table of ['dates', 'counters']) {
-    test(`reads the ${table} table`, async ({ request }) => {
-      test.fail(); // getTypeArray has no case for the type, so adding the row panics
-      const { error } = await query(request, 'cluster-only', `SELECT * FROM e2e.${table}`);
-      expect(error).toBeUndefined();
-    });
-  }
 
   test('config editor keeps the user when a password is typed', async ({ createDataSourceConfigPage, page }) => {
     test.fail(); // onPasswordChange replaces secureJsonData instead of extending it

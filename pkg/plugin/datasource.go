@@ -180,9 +180,9 @@ type queryModel struct {
 func getTypeArray(typ string) interface{} {
 	log.DefaultLogger.Debug("getTypeArray", "type", typ)
 	switch t := typ; t {
-	case "timestamp":
+	case "timestamp", "date":
 		return []time.Time{}
-	case "bigint", "int":
+	case "bigint", "int", "counter":
 		return []int64{}
 	case "smallint":
 		return []int16{}
@@ -218,12 +218,12 @@ func toValue(val interface{}, typ string) interface{} {
 		if s, err := strconv.ParseFloat(t.String(), 64); err == nil {
 			return s
 		}
-		return 0
+		return float64(0) // null
 	case *big.Int:
 		if s, err := strconv.ParseFloat(t.String(), 64); err == nil {
 			return s
 		}
-		return 0
+		return float64(0) // null
 	default:
 		r, err := json.Marshal(val)
 		if err != nil {
