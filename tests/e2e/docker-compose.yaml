@@ -1,5 +1,6 @@
 # Test stack for tests/e2e/run.sh: a two-node ScyllaDB cluster with password
-# authentication, and Grafana with the plugin loaded from dist/.
+# authentication, a separate single-node cluster, and Grafana with the plugin
+# loaded from dist/.
 name: scylla-datasource-e2e
 
 x-scylla: &scylla
@@ -32,6 +33,11 @@ services:
       scylla1:
         condition: service_healthy
 
+  # Not a member of the cluster above: it has no seeds, so it is a cluster of its own.
+  scylla-other:
+    <<: *scylla
+    command: --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
+
   grafana:
     image: grafana/grafana:${GRAFANA_VERSION:-13.2.0}
     ports:
@@ -52,4 +58,6 @@ services:
       retries: 60
     depends_on:
       scylla2:
+        condition: service_healthy
+      scylla-other:
         condition: service_healthy

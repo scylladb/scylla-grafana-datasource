@@ -16,6 +16,11 @@ datasources:
     type: scylladb-scylla-datasource
     jsonData: { host: '', connectionScope: any }
     secureJsonData: *auth
+  - name: other-cluster
+    uid: other-cluster
+    type: scylladb-scylla-datasource
+    jsonData: { host: scylla-other }
+    secureJsonData: *auth
   - name: wrong-password
     uid: wrong-password
     type: scylladb-scylla-datasource

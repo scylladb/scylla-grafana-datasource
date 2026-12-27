@@ -212,7 +212,7 @@ mage -l
 npm run e2e
 ```
 
-This builds the plugin, starts a two-node ScyllaDB cluster and Grafana in Docker, and tests the plugin
+This builds the plugin, starts a two-node ScyllaDB cluster, a separate ScyllaDB node and Grafana in Docker, and tests the plugin
 through the Grafana API and a browser. It needs Docker with the compose plugin, Go and Node.js, and removes
 the containers when it ends. Grafana uses local port 13000; set `E2E_PORT` to change it.
 

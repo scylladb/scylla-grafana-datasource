@@ -95,7 +95,25 @@ test.describe('host selection', () => {
     expect(errors.filter(Boolean)).toEqual([]);
   });
 
-  test('cluster_only rejects a host outside the cluster', async ({ request }) => {
+  test('cluster_only cannot be pointed at a node of another cluster', async ({ request }) => {
+    // The other node is up and Grafana can query it, so only the connection scope is in the way.
+    const other = await query(request, 'other-cluster', HOST_ID);
+    expect(other.error).toBeUndefined();
+    expect(other.columns.host_id).toHaveLength(1);
+
+    for (const options of [
+      { queryHost: 'scylla-other' },
+      { queryHost: 'scylla-other:9042' },
+      { queryHost: 'scylla-other', allHosts: true },
+      { queryHost: 'scylla1,scylla-other', allHosts: true }, // hidden behind an allowed node
+    ]) {
+      const { error, columns } = await query(request, 'cluster-only', HOST_ID, options);
+      expect(error, JSON.stringify(options)).toContain('is not part of the cluster');
+      expect(columns, JSON.stringify(options)).toEqual({});
+    }
+  });
+
+  test('cluster_only rejects an address where nothing runs', async ({ request }) => {
     const { error } = await query(request, 'cluster-only', HOST_ID, { queryHost: '10.255.0.1' });
     expect(error).toContain('is not part of the cluster');
   });
