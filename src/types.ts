@@ -8,8 +8,11 @@ export interface MyQuery extends DataQuery {
   queryText?: string;
   queryHost?: string;
   allHosts?: boolean;
-  /** time_series: text columns become labels, with one series per value. */
-  format?: 'table' | 'time_series';
+  /**
+   * time_series: text columns become labels, with one series per value.
+   * annotations: nulls stay null and text collections are comma separated. Set for each annotation query.
+   */
+  format?: 'table' | 'time_series' | 'annotations';
 }
 
 export const DEFAULT_QUERY: Partial<MyQuery> = {

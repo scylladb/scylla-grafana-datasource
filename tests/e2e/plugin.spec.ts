@@ -245,6 +245,22 @@ test.describe('server-side expressions', () => {
   });
 });
 
+const EVENTS =
+  'SELECT ts AS time, ts_end AS "timeEnd", message AS text, labels AS tags FROM e2e.events' +
+  " WHERE service = 'api' AND ts >= ${__from} AND ts <= ${__to}";
+
+test('an annotation query keeps nulls and separates tags with commas', async ({ request }) => {
+  const text = EVENTS.replace('${__from}', "'2026-01-02'").replace('${__to}', "'2026-01-03'");
+  const { error, columns } = await query(request, 'cluster-only', text, { format: 'annotations' });
+  expect(error).toBeUndefined();
+  expect(columns).toEqual({
+    time: [Date.parse('2026-01-02T10:00:15Z'), Date.parse('2026-01-02T10:00:45Z')],
+    timeEnd: [Date.parse('2026-01-02T10:00:30Z'), null],
+    text: ['maintenance window', 'deployed v2'],
+    tags: ['db,planned', null],
+  });
+});
+
 test.describe('in the browser', () => {
   test('config editor saves and tests a data source', async ({ createDataSource, gotoDataSourceConfigPage, page }) => {
     const ds = await createDataSource({
@@ -322,5 +338,71 @@ test.describe('in the browser', () => {
     expect(response.ok()).toBeTruthy();
     await gotoDashboardPage({ uid: 'e2e-variables' });
     await expect(page.getByText('hello scylla')).toBeVisible();
+  });
+
+  test.describe('annotations', () => {
+    test.beforeEach(async ({ request }) => {
+      const response = await request.post('/api/dashboards/db', {
+        data: {
+          overwrite: true,
+          dashboard: {
+            uid: 'e2e-annotations',
+            title: 'e2e annotations',
+            time: { from: '2026-01-02T10:00:00.000Z', to: '2026-01-02T10:01:00.000Z' },
+            annotations: {
+              list: [
+                {
+                  name: 'events',
+                  enable: true,
+                  iconColor: 'red',
+                  datasource: { uid: 'cluster-only', type: PLUGIN },
+                  target: { refId: 'Anno', queryText: EVENTS },
+                },
+              ],
+            },
+            panels: [
+              {
+                id: 1,
+                type: 'timeseries',
+                title: 'load',
+                gridPos: { x: 0, y: 0, w: 24, h: 12 },
+                datasource: { uid: 'cluster-only', type: PLUGIN },
+                targets: [{ refId: 'A', queryText: "SELECT ts, cpu FROM e2e.load WHERE host = 'web1'" }],
+              },
+            ],
+          },
+        },
+      });
+      expect(response.ok()).toBeTruthy();
+    });
+
+    test('rows are shown as events on a graph', async ({ gotoDashboardPage, page, selectors }) => {
+      const dashboard = await gotoDashboardPage({ uid: 'e2e-annotations' });
+      const markers = dashboard.getByGrafanaSelector(selectors.pages.Dashboard.Annotations.marker);
+      await expect(markers).toHaveCount(2);
+
+      await markers.first().hover();
+      await expect(page.getByText('maintenance window')).toBeVisible();
+      await expect(page.getByText('planned', { exact: true })).toBeVisible();
+      await expect(page.getByText('db', { exact: true })).toBeVisible();
+    });
+
+    test('the annotation editor runs the query', async ({ gotoDashboardPage, page }) => {
+      // Index 0 is the annotation that Grafana adds to each dashboard.
+      const queryParams = new URLSearchParams({ editview: 'annotations', editIndex: '1' });
+      await gotoDashboardPage({ uid: 'e2e-annotations', queryParams });
+      const result = page.getByText('2 events (from 4 fields)');
+      // Some Grafana versions have the editor in the sidebar of the dashboard and not in the settings.
+      const sidebar = page.getByRole('button', { name: 'Take me there' });
+      await expect(result.or(sidebar)).toBeVisible();
+      if (await sidebar.isVisible()) {
+        await sidebar.click();
+        await page.getByText('events', { exact: true }).last().click();
+        await page.getByRole('button', { name: 'Open query editor' }).click();
+      }
+      await expect(result).toBeVisible();
+      await expect(page.getByText('All host', { exact: true })).toBeVisible();
+      await expect(page.getByText('Time series', { exact: true })).toBeHidden();
+    });
   });
 });

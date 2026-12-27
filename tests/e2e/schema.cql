@@ -22,3 +22,9 @@ INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web1', '2026-01-02 10:00:00+0
 INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web1', '2026-01-02 10:01:00+0000', 20, 21);
 INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web2', '2026-01-02 10:00:00+0000', 30, 31);
 INSERT INTO e2e.load (host, ts, cpu, mem) VALUES ('web2', '2026-01-02 10:01:00+0000', 40, 41);
+
+CREATE TABLE e2e.events (service text, ts timestamp, ts_end timestamp, message text, labels set<text>, PRIMARY KEY (service, ts));
+INSERT INTO e2e.events (service, ts, ts_end, message, labels)
+VALUES ('api', '2026-01-02 10:00:15+0000', '2026-01-02 10:00:30+0000', 'maintenance window', {'planned', 'db'});
+INSERT INTO e2e.events (service, ts, message) VALUES ('api', '2026-01-02 10:00:45+0000', 'deployed v2');
+INSERT INTO e2e.events (service, ts, message) VALUES ('api', '2026-01-03 10:00:00+0000', 'out of range');

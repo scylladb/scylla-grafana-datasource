@@ -1,8 +1,13 @@
-import { DataSourceInstanceSettings, CoreApp } from '@grafana/data';
+import { AnnotationSupport, DataSourceInstanceSettings, CoreApp } from '@grafana/data';
 import { DataSourceWithBackend, getTemplateSrv } from '@grafana/runtime';
 import { MyQuery, MyDataSourceOptions, DEFAULT_QUERY } from './types';
 
 export class DataSource extends DataSourceWithBackend<MyQuery, MyDataSourceOptions> {
+  // Grafana turns the rows into events; the backend only needs to know what they are for.
+  annotations: AnnotationSupport<MyQuery> = {
+    prepareQuery: (annotation) => annotation.target && { ...annotation.target, format: 'annotations' },
+  };
+
   constructor(instanceSettings: DataSourceInstanceSettings<MyDataSourceOptions>) {
     super(instanceSettings);
   }

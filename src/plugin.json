@@ -6,6 +6,7 @@
   "metrics": true,
   "backend": true,
   "alerting": true,
+  "annotations": true,
   "executable": "gpx_scylladb",
   "info": {
     "description": "A backend datasource for ScyllaDB and Apache Cassandra",
