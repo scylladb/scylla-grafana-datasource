@@ -58,7 +58,7 @@
     "swc-loader": "^0.2.7",
     "terser-webpack-plugin": "^5.3.16",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "webpack": "^5.114.4",
     "webpack-cli": "^8.0.0",
     "webpack-livereload-plugin": "^3.0.2",
