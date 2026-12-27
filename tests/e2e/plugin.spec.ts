@@ -151,7 +151,6 @@ test.describe('in the browser', () => {
 // Playwright reports it when one starts to pass: then remove its test.fail().
 test.describe('known bugs', () => {
   test('cluster_only always accepts a node of the cluster', async ({ request }) => {
-    test.fail(); // isHostInCluster reads system.local and system.peers from different nodes
     const errors = [];
     for (let i = 0; i < 40; i++) {
       errors.push((await query(request, 'cluster-only', HOST_ID, { queryHost: 'scylla1' })).error);
