@@ -329,19 +329,20 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 			}
 		}
 
-		for hostIndx, target := range targets {
+		for _, target := range targets {
 			q := session.Query(querytxt)
 			if target.hostID != "" {
 				q = q.SetHostID(target.hostID)
 			}
 			iter := q.Iter()
 			cols := iter.Columns()
-			var numCols int = len(cols)
-			if addHost {
+			numCols := len(cols)
+			if addHost && numCols > 0 {
 				numCols++
 			}
-			if hostIndx == 0 {
-				for _, c := range iter.Columns() {
+			// Not simply the first host: its query may have failed and returned no columns.
+			if len(frame.Fields) == 0 && numCols > 0 {
+				for _, c := range cols {
 					frame.Fields = append(frame.Fields,
 						data.NewField(c.Name, nil, getTypeArray(c.TypeInfo.Type().String())),
 					)
@@ -369,7 +370,12 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 				frame.AppendRow(vals...)
 			}
 			if err := iter.Close(); err != nil {
-				log.DefaultLogger.Warn(err.Error())
+				log.DefaultLogger.Warn("Query failed", "err", err, "host", target.hostRef)
+				if target.hostRef != "" {
+					err = fmt.Errorf("host %s: %w", target.hostRef, err)
+				}
+				// Keep going: an all-host query still returns the rows of the other hosts.
+				response.Error = errors.Join(response.Error, err)
 			}
 			if !addHost {
 				break

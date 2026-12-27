@@ -159,9 +159,8 @@ test.describe('known bugs', () => {
   });
 
   test('an invalid query reports an error', async ({ request }) => {
-    test.fail(); // the error from iter.Close() is only logged
     const { error } = await query(request, 'cluster-only', 'SELECT nope FROM e2e.types');
-    expect(error).toBeTruthy();
+    expect(error).toContain('nope');
   });
 
   for (const table of ['dates', 'counters']) {
