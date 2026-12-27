@@ -16,7 +16,7 @@ npm run e2e
 minute. See [End-to-end tests](README.md#end-to-end-tests) for what it needs and its options. If you
 changed dependencies, also run it on the newest Grafana: `GRAFANA_VERSION=<version> npm run e2e`.
 
-Use Node.js 22 (`.nvmrc`), the Go version in `go.mod`, and `npm ci` to install the packages.
+Use Node.js 24 (`.nvmrc`), the Go version in `go.mod`, and `npm ci` to install the packages.
 
 ## Making a change
 
