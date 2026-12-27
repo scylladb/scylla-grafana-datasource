@@ -31,6 +31,40 @@ authentication and TLS/mTLS (see below).
 When adding a panel use CQL to get the data.
 you can only do select statements, but any valid select would work.
 
+### Creating a graph
+
+A graph needs a `timestamp` (or `date`) column and at least one numeric column. For example, with this table:
+
+```sql
+CREATE TABLE demo.load (host text, ts timestamp, cpu double, mem double, PRIMARY KEY (host, ts));
+```
+
+1. Add a panel, choose the **Time series** visualization and select the Scylla data source.
+2. Enter the query in **Query Text**:
+
+```sql
+SELECT ts, cpu, mem FROM demo.load WHERE host = 'web1' AND ts >= ${__from} AND ts <= ${__to}
+```
+
+3. Refresh the panel. Each numeric column is a line in the graph:
+
+![A time series panel with its CQL query](docs/time-series.png)
+
+Grafana replaces `${__from}` and `${__to}` with the time range of the dashboard, so the query reads only the
+rows that the graph shows.
+
+**One line per host:** to draw a line for each value of a text column, select that column too:
+
+```sql
+SELECT ts, host, cpu FROM demo.load WHERE host IN ('web1', 'web2') AND ts >= ${__from} AND ts <= ${__to}
+```
+
+Then, in the **Transformations** tab, add **Partition by values** and choose the `host` field. Without it, the
+values of all the hosts are joined into a single line.
+
+**Alerts:** an alert query cannot use `${__from}` and `${__to}`, or return a text column next to the time
+([#77](https://github.com/scylladb/scylla-grafana-datasource/issues/77)). Use one query for each line.
+
 
 ## For Scylla-Monitoring Users
 * Use a Scylla-Monitoring version that runs Grafana 13.2 or higher

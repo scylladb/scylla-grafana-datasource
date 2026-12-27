@@ -74,6 +74,9 @@ suggested what, or "now fixed" remarks.
   and before opening the PR.
 - Description: Problem, Cause, Fix, Testing. Under Testing, list what was run, with
   the Grafana and ScyllaDB versions, and what was not tested (e2e has no TLS).
+- The PR should close a GitHub issue: put `Fixes #<number>` in the description, on a line
+  of its own for each issue. Search for an existing issue first (`gh issue list --search`).
+  If there is none, ask the user before opening one.
 - Keep it in line with the code after every push (see "Describe the change").
 - State behavior changes plainly, e.g. errors that used to be hidden.
 - No real customer addresses, host names or cluster names.
