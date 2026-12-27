@@ -32,6 +32,13 @@ Use Node.js 22 (`.nvmrc`), the Go version in `go.mod`, and `npm ci` to install t
 Describe the problem, its cause, the fix, and how you tested it, including the Grafana and ScyllaDB
 versions. Point out any change that users will notice. Do not include customer names or addresses.
 
+A pull request should close a GitHub issue. Open one first if there is none, and add a line to the
+description for each issue it closes, so that GitHub closes it on merge:
+
+```
+Fixes #123
+```
+
 ## Claude Code
 
 If you use [Claude Code](https://claude.com/claude-code), the `contribute` skill in `.claude/skills/`
