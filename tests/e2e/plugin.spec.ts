@@ -74,6 +74,20 @@ test('an invalid query reports an error', async ({ request }) => {
   expect(error).toContain('nope');
 });
 
+test('the consistency level of the query is used', async ({ request }) => {
+  const read = (options = {}) => query(request, 'cluster-only', 'SELECT txt FROM e2e.types WHERE id = 1', options);
+  const rows = { error: undefined, columns: { txt: ['hello scylla'] } };
+  expect(await read()).toEqual(rows);
+  for (const consistency of ['LOCAL_ONE', 'ONE', 'LOCAL_QUORUM', 'QUORUM', 'ALL', 'LOCAL_SERIAL', 'SERIAL']) {
+    expect(await read({ consistency }), consistency).toEqual(rows);
+  }
+  // The keyspace has one replica, so the server cannot serve these.
+  for (const consistency of ['TWO', 'THREE']) {
+    expect((await read({ consistency })).error, consistency).toContain(`consistency level for cl ${consistency}`);
+  }
+  expect((await read({ consistency: 'nope' })).error).toContain('invalid consistency');
+});
+
 test.describe('host selection', () => {
   test('a query host decides which node answers', async ({ request }) => {
     expect(await hostIdOf(request, 'scylla1')).not.toBe(await hostIdOf(request, 'scylla2'));
@@ -293,6 +307,22 @@ test.describe('in the browser', () => {
 
     await row.getByText('All host', { exact: true }).click();
     await expect(panelEditPage.panel.fieldNames).toContainText(['txt', '_host']);
+  });
+
+  test('query editor sets the consistency level', async ({ panelEditPage, page }) => {
+    await panelEditPage.datasource.set('cluster-only');
+    await panelEditPage.setVisualization('Table');
+    const row = panelEditPage.getQueryEditorRow('A');
+    await row.getByRole('textbox').first().fill('SELECT txt FROM e2e.types WHERE id = 1');
+    const consistency = row.getByRole('combobox', { name: 'Consistency' });
+    await expect(consistency).toHaveValue('LOCAL_ONE');
+
+    await consistency.click();
+    await page.getByRole('option', { name: 'LOCAL_QUORUM', exact: true }).click();
+    await expect(consistency).toHaveValue('LOCAL_QUORUM');
+    const response = await panelEditPage.refreshPanel();
+    expect(response.request().postDataJSON().queries[0].consistency).toBe('LOCAL_QUORUM');
+    await expect(panelEditPage.panel.data).toContainText(['hello scylla']);
   });
 
   test('query editor turns a label column into series', async ({ panelEditPage }) => {

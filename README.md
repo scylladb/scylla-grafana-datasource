@@ -72,6 +72,13 @@ on its own. Select only one numeric column: Grafana tells alerts apart by their 
 and `mem` fail with `duplicate results`. Use a separate query for each. Other forms, such as `${__from:date}`, and dashboard variables do not work in an alert rule.
 
 
+### Consistency level
+
+**Consistency** next to the query sets the consistency level of the read. The default is `LOCAL_ONE`, also for
+queries that were saved without one. A higher level, such as `LOCAL_QUORUM`, waits for more replicas: the query is
+slower, and fails when not enough replicas are available. In a provisioned dashboard, set `consistency` in the query,
+e.g. `"consistency": "LOCAL_QUORUM"`.
+
 ### Annotations
 
 Rows can be shown as events on the graphs of a dashboard. For example, with this table:
