@@ -1,0 +1,63 @@
+# Test stack for tests/e2e/run.sh: a two-node ScyllaDB cluster with password
+# authentication, a separate single-node cluster, and Grafana with the plugin
+# loaded from dist/.
+name: scylla-datasource-e2e
+
+x-scylla: &scylla
+  image: scylladb/scylla:${SCYLLA_VERSION:-2026.2}
+  healthcheck:
+    test: ['CMD-SHELL', 'cqlsh -u e2e -p e2e-password -e "SELECT key FROM system.local" $$(hostname -i)']
+    interval: 3s
+    timeout: 10s
+    retries: 40
+
+services:
+  scylla1:
+    <<: *scylla
+    # The salted password is `openssl passwd -6 e2e-password`, with each $ written as \$$:
+    # compose turns $$ into $, and the image passes its arguments through a shell.
+    command: &args
+      - --smp=1
+      - --memory=1G
+      - --overprovisioned=1
+      - --developer-mode=1
+      - --seeds=scylla1
+      - --authenticator=PasswordAuthenticator
+      - --auth-superuser-name=e2e
+      - --auth-superuser-salted-password=\$$6\$$e2etest\$$FsPRbAcd7fGfEV8rplibm4AlXfN.y.v8.93PIotdu/eAimv465eYuX8H28TL7XrwtbY2Cidx2RSLLPpzGC.jT.
+
+  scylla2:
+    <<: *scylla
+    command: *args
+    depends_on:
+      scylla1:
+        condition: service_healthy
+
+  # Not a member of the cluster above: it has no seeds, so it is a cluster of its own.
+  scylla-other:
+    <<: *scylla
+    command: --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-13.2.0}
+    ports:
+      - 127.0.0.1:${E2E_PORT:-13000}:3000
+    volumes:
+      - ../../dist:/var/lib/grafana/plugins/scylladb-scylla-datasource:ro,z
+      - ./provisioning:/etc/grafana/provisioning/datasources:ro,z
+    environment:
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: scylladb-scylla-datasource
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sf localhost:3000/api/health || wget -qO- localhost:3000/api/health']
+      interval: 2s
+      retries: 60
+    depends_on:
+      scylla2:
+        condition: service_healthy
+      scylla-other:
+        condition: service_healthy

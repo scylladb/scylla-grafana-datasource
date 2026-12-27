@@ -180,9 +180,9 @@ type queryModel struct {
 func getTypeArray(typ string) interface{} {
 	log.DefaultLogger.Debug("getTypeArray", "type", typ)
 	switch t := typ; t {
-	case "timestamp":
+	case "timestamp", "date":
 		return []time.Time{}
-	case "bigint", "int":
+	case "bigint", "int", "counter":
 		return []int64{}
 	case "smallint":
 		return []int16{}
@@ -218,12 +218,12 @@ func toValue(val interface{}, typ string) interface{} {
 		if s, err := strconv.ParseFloat(t.String(), 64); err == nil {
 			return s
 		}
-		return 0
+		return float64(0) // null
 	case *big.Int:
 		if s, err := strconv.ParseFloat(t.String(), 64); err == nil {
 			return s
 		}
-		return 0
+		return float64(0) // null
 	default:
 		r, err := json.Marshal(val)
 		if err != nil {
@@ -305,22 +305,9 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 				if hostRef == "" {
 					continue
 				}
-				switch instance.connectionScope {
-				case connectionScopeSpecified:
-					if !instance.isConfiguredHost(hostRef) {
-						response.Error = fmt.Errorf("host %q is not allowed by connection scope", hostRef)
-						return response
-					}
-				case connectionScopeClusterOnly:
-					inCluster, inClusterErr := instance.isHostInCluster(hostRef)
-					if inClusterErr != nil {
-						response.Error = inClusterErr
-						return response
-					}
-					if !inCluster {
-						response.Error = fmt.Errorf("host %q is not part of the cluster", hostRef)
-						return response
-					}
+				if instance.connectionScope == connectionScopeSpecified && !instance.isConfiguredHost(hostRef) {
+					response.Error = fmt.Errorf("host %q is not allowed by connection scope", hostRef)
+					return response
 				}
 
 				hostID, found, hostErr := instance.getHostIDByAddress(hostRef)
@@ -329,7 +316,7 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 					return response
 				}
 				if !found {
-					response.Error = fmt.Errorf("could not resolve host %q in cluster metadata", hostRef)
+					response.Error = fmt.Errorf("host %q is not part of the cluster", hostRef)
 					return response
 				}
 				targets = append(targets, queryTarget{hostID: hostID, hostRef: hostRef})
@@ -342,19 +329,20 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 			}
 		}
 
-		for hostIndx, target := range targets {
+		for _, target := range targets {
 			q := session.Query(querytxt)
 			if target.hostID != "" {
 				q = q.SetHostID(target.hostID)
 			}
 			iter := q.Iter()
 			cols := iter.Columns()
-			var numCols int = len(cols)
-			if addHost {
+			numCols := len(cols)
+			if addHost && numCols > 0 {
 				numCols++
 			}
-			if hostIndx == 0 {
-				for _, c := range iter.Columns() {
+			// Not simply the first host: its query may have failed and returned no columns.
+			if len(frame.Fields) == 0 && numCols > 0 {
+				for _, c := range cols {
 					frame.Fields = append(frame.Fields,
 						data.NewField(c.Name, nil, getTypeArray(c.TypeInfo.Type().String())),
 					)
@@ -382,7 +370,12 @@ func (td *Datasource) query(_ context.Context, pCtx backend.PluginContext, insta
 				frame.AppendRow(vals...)
 			}
 			if err := iter.Close(); err != nil {
-				log.DefaultLogger.Warn(err.Error())
+				log.DefaultLogger.Warn("Query failed", "err", err, "host", target.hostRef)
+				if target.hostRef != "" {
+					err = fmt.Errorf("host %s: %w", target.hostRef, err)
+				}
+				// Keep going: an all-host query still returns the rows of the other hosts.
+				response.Error = errors.Join(response.Error, err)
 			}
 			if !addHost {
 				break
@@ -751,77 +744,6 @@ func (settings *instanceSettings) isConfiguredHost(host string) bool {
 		}
 	}
 	return false
-}
-
-func (settings *instanceSettings) isHostInCluster(host string) (bool, error) {
-	targetHost := normalizeHostAddress(host)
-	if targetHost == "" {
-		return false, nil
-	}
-
-	clusterSession, err := settings.getSession()
-	if err != nil {
-		return false, err
-	}
-
-	targetIPSet := resolveHostSet(targetHost)
-
-	matchHost := func(candidateHost string) bool {
-		normalized := normalizeHostAddress(candidateHost)
-		if normalized == "" {
-			return false
-		}
-		if len(targetIPSet) > 0 {
-			candidateIPSet := resolveHostSet(normalized)
-			for candidateIP := range candidateIPSet {
-				if _, ok := targetIPSet[candidateIP]; ok {
-					return true
-				}
-			}
-			return false
-		}
-		return normalized == targetHost
-	}
-
-	checkIter := func(iter *gocql.Iter) (bool, error) {
-		row := make(map[string]interface{})
-		for iter.MapScan(row) {
-			for _, raw := range row {
-				if raw == nil {
-					continue
-				}
-				if matchHost(fmt.Sprintf("%v", raw)) {
-					if err := iter.Close(); err != nil {
-						return false, err
-					}
-					return true, nil
-				}
-			}
-			row = make(map[string]interface{})
-		}
-		if err := iter.Close(); err != nil {
-			return false, err
-		}
-		return false, nil
-	}
-
-	localMatch, err := checkIter(clusterSession.Query("SELECT rpc_address, broadcast_address, listen_address FROM system.local").Iter())
-	if err != nil {
-		return false, err
-	}
-	if localMatch {
-		return true, nil
-	}
-
-	peerMatch, err := checkIter(clusterSession.Query("SELECT peer, rpc_address FROM system.peers").Iter())
-	if err != nil {
-		return false, err
-	}
-	if peerMatch {
-		return true, nil
-	}
-
-	return false, nil
 }
 
 func (settings *instanceSettings) getHostIDByAddress(host string) (string, bool, error) {
